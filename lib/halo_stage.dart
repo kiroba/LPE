@@ -6,7 +6,7 @@
 // (the "theme wash"). The seed color is the person's favorite color — local
 // to this phone for now; it later becomes the private-layer field that
 // themes every Omni app through Omni-Core-UI.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'halo_appearance.dart';
 import 'halo_render.dart';

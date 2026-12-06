@@ -4,7 +4,7 @@
 // omnimod.base.crown-01. Rendering is from the id; these tests pin
 // the wiring, not the pixels (the painted capture is checked by eye
 // in the pipeline workspace).
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lpe/halo_appearance.dart';
 import 'package:lpe/halo_render.dart';
