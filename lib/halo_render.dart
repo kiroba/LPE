@@ -6,8 +6,10 @@
 // default look plays the baked idle loop (40 frames at 8 fps, a 5 s
 // breathe/settle cycle, P2); on the Home tab the full-body idle frame
 // is cropped to its top half so tab 1 still never shows a full body.
-// Any non-default look is a still — see resolveHaloDisplay for the v1
-// one-axis-at-a-time display rule. Reduced motion
+// Any non-default look is a still. One changed axis shows its bake
+// untouched; two or more stack via the layered compositor
+// (halo_layered_bake.dart), cached per recipe, so changes compose
+// instead of reverting each other. Reduced motion
 // (MediaQuery.disableAnimations) stills the loop on frame 1.
 //
 // If an asset fails to load, [fallback] (the code-drawn stage hero)
@@ -16,9 +18,15 @@
 // widgets, and under the local 3.50 SDK every material.dart import
 // adds a split-package deprecation info (the repo pins 3.47.9, where
 // it does not exist — but new files keep the local analyze clean).
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 
 import 'halo_appearance.dart';
+import 'halo_layered_bake.dart';
 
 enum HaloFraming { portrait, fullBody }
 
@@ -140,6 +148,8 @@ class _HaloRenderViewState extends State<HaloRenderView>
           );
         },
       );
+    } else if (display.isLayered) {
+      img = _layeredImage(display, portraitStill);
     } else {
       img = Image.asset(
         haloStillAsset(display.stem!, portrait: portraitStill),
@@ -153,6 +163,40 @@ class _HaloRenderViewState extends State<HaloRenderView>
         img,
         if (widget.crownEquipped) _crown(w, portraitStill),
       ],
+    );
+  }
+
+  /// The layered still: the full recipe composited over the default
+  /// bake. While it loads, the most recent single change's bake
+  /// holds the panel (it is already in the asset cache from the
+  /// chooser), then the composite swaps in. A load failure takes
+  /// the same fallback as a missing bake.
+  Widget _layeredImage(HaloDisplay display, bool portraitStill) {
+    final appearance = widget.appearance;
+    final placeholderAxis = appearance.changedOrder.firstWhere(
+      display.layerAxes.contains,
+      orElse: () => display.layerAxes.first,
+    );
+    return FutureBuilder<ui.Image>(
+      future: _layeredBakeImage(appearance, display, portraitStill),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: widget.fallback);
+        final image = snapshot.data;
+        if (image == null) {
+          return Image.asset(
+            haloStillAsset(haloVariantStem(appearance, placeholderAxis),
+                portrait: portraitStill),
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: _imgError,
+          );
+        }
+        return RawImage(
+          image: image,
+          fit: BoxFit.cover,
+          key: const Key('halo_render_layered'),
+        );
+      },
     );
   }
 
@@ -211,4 +255,57 @@ class _HaloRenderViewState extends State<HaloRenderView>
     }
     return model == 'female' ? (0.475, 0.105, 0.121) : (0.504, 0.113, 0.125);
   }
+}
+
+/// Composited layered bakes, cached per recipe + framing so tab
+/// switches and rebuilds never recomposite. Bounded in practice by
+/// the looks a person actually tries in a session; each entry is
+/// one 512x512 image.
+final Map<String, Future<ui.Image>> _layeredCache = {};
+
+Future<ui.Image> _layeredBakeImage(
+  HaloAppearance appearance,
+  HaloDisplay display,
+  bool portrait,
+) {
+  final key = '${appearance.encode()}|${portrait ? 'portrait' : 'full'}';
+  return _layeredCache.putIfAbsent(key, () async {
+    final base = await _loadBakePixels(
+        haloStillAsset(haloDefaultStem(appearance.baseModel),
+            portrait: portrait));
+    final axisImages = <String, RgbaImage>{};
+    for (final axis in display.layerAxes) {
+      axisImages[axis] = await _loadBakePixels(haloStillAsset(
+          haloVariantStem(appearance, axis),
+          portrait: portrait));
+    }
+    final composited = compositeLayeredBake(base, axisImages);
+    final completer = Completer<ui.Image>();
+    ui.decodeImageFromPixels(
+      composited.pixels,
+      composited.width,
+      composited.height,
+      ui.PixelFormat.rgba8888,
+      completer.complete,
+    );
+    return completer.future;
+  });
+}
+
+/// Loads one bake asset as raw RGBA pixels for the compositor.
+Future<RgbaImage> _loadBakePixels(String asset) async {
+  final data = await rootBundle.load(asset);
+  final codec =
+      await ui.instantiateImageCodec(data.buffer.asUint8List());
+  final frame = await codec.getNextFrame();
+  final bytes =
+      await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  if (bytes == null) {
+    throw StateError('Could not decode bake asset $asset');
+  }
+  return RgbaImage(
+    frame.image.width,
+    frame.image.height,
+    Uint8List.fromList(bytes.buffer.asUint8List()),
+  );
 }

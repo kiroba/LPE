@@ -1030,9 +1030,9 @@ class _LpeHomeState extends State<LpeHome> {
         const SizedBox(height: 12),
         const Text(
           'Every option here is free — these are the basic recipe '
-          'variants of your Halo, baked from the same master. One bake '
-          'shows one change at a time: the stage shows your most '
-          'recent change (layered bakes come later).',
+          'variants of your Halo, baked from the same master. '
+          'Changes stack: the stage composes your full recipe, so '
+          'skin, hair, top, bottom and colours all show together.',
           style: TextStyle(fontSize: 12),
         ),
       ],

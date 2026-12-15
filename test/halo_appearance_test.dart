@@ -1,5 +1,5 @@
-// P4 contract tests: the appearance model, the v1 display rule and
-// the persistence codec. The defaults pinned here are the models'
+// P4 contract tests: the appearance model, the layered display rule
+// and the persistence codec. The defaults pinned here are the models'
 // SHIPPED looks from the P3 bake record (variants-bake/
 // VARIANTS_NOTES.md) — male skin tone 1 / female skin tone 5 are the
 // two stock-texture poles, not a symmetric guess.
@@ -31,30 +31,61 @@ void main() {
     });
   });
 
-  group('display rule (most recent non-default axis wins)', () {
+  group('display rule (layered bakes stack the full recipe)', () {
     test('all default shows the idle loop', () {
       final d = resolveHaloDisplay(HaloAppearance.defaultFor('male'));
       expect(d.isIdle, isTrue);
       expect(d.stem, isNull);
+      expect(d.isLayered, isFalse);
     });
 
-    test('one changed axis shows its bake', () {
+    test('one changed axis shows its bake untouched', () {
       final a =
           HaloAppearance.defaultFor('male').withAxis('shirt', 'forest');
       final d = resolveHaloDisplay(a);
       expect(d.isIdle, isFalse);
       expect(d.stem, 'male_shirt_forest');
+      expect(d.isLayered, isFalse);
     });
 
-    test('the most recent change wins over an earlier one', () {
+    test('two changes stack instead of the newest reverting the rest',
+        () {
       final a = HaloAppearance.defaultFor('female')
           .withAxis('shirt', 'rust')
           .withAxis('pants', 'black');
-      expect(resolveHaloDisplay(a).stem, 'female_pants_black');
+      final d = resolveHaloDisplay(a);
+      expect(d.isLayered, isTrue);
+      expect(d.stem, isNull);
+      expect(d.layerAxes, containsAll(['shirt', 'pants']));
     });
 
-    test('changing the winner back to default revives the earlier axis',
+    test('three or more changes all ride the layered composite', () {
+      final a = HaloAppearance.defaultFor('male')
+          .withAxis('skin', '5')
+          .withAxis('shirt', 'forest')
+          .withAxis('pants', 'black')
+          .withAxis('shoes', 'red')
+          .withAxis('hairColor', 'blonde');
+      final d = resolveHaloDisplay(a);
+      expect(d.isLayered, isTrue);
+      expect(d.layerAxes,
+          containsAll(['skin', 'shirt', 'pants', 'shoes', 'hairColor']));
+    });
+
+    test('changing one axis back to default keeps the others stacked',
         () {
+      final a = HaloAppearance.defaultFor('male')
+          .withAxis('shirt', 'forest')
+          .withAxis('pants', 'black')
+          .withAxis('skin', '4')
+          .withAxis('pants', 'indigo');
+      final d = resolveHaloDisplay(a);
+      expect(d.isLayered, isTrue);
+      expect(d.layerAxes, containsAll(['shirt', 'skin']));
+      expect(d.layerAxes, isNot(contains('pants')));
+    });
+
+    test('down to one change returns to that axis bake', () {
       final a = HaloAppearance.defaultFor('male')
           .withAxis('shirt', 'forest')
           .withAxis('pants', 'black')
@@ -95,7 +126,11 @@ void main() {
           .withAxis('hairStyle', 'short01');
       final back = HaloAppearance.decode(a.encode());
       expect(back, a);
-      expect(resolveHaloDisplay(back).stem, 'female_hairstyle_short01');
+      // The persisted recipe stacks on the stage after a restart:
+      // all three changes survive, none reverts the others.
+      final d = resolveHaloDisplay(back);
+      expect(d.isLayered, isTrue);
+      expect(d.layerAxes, containsAll(['shirt', 'skin', 'hairStyle']));
     });
 
     test('round-trips a default look', () {
