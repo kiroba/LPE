@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'halo_appearance.dart';
 import 'halo_render.dart';
+import 'halo_rigged_stage.dart';
 
 /// The app-local theme seed store key and its default (a deep violet-blue —
 /// the night the first Halo was sealed).
@@ -102,12 +103,16 @@ class HaloStage extends StatelessWidget {
           if (appearance == null)
             _BreathingHalo(seed: seed, glyph: signGlyph, cosmetics: cosmetics)
           else
-            HaloRenderView(
-              appearance: appearance!,
-              framing: framing,
-              crownEquipped: cosmetics.contains('head_socket_crown'),
-              fallback: _BreathingHalo(
-                  seed: seed, glyph: signGlyph, cosmetics: cosmetics),
+            // Rigged character first (Dec 15 ruling); the baked
+            // render is only the fallback if 3D cannot run.
+            HaloRiggedStage(
+              fallback: HaloRenderView(
+                appearance: appearance!,
+                framing: framing,
+                crownEquipped: cosmetics.contains('head_socket_crown'),
+                fallback: _BreathingHalo(
+                    seed: seed, glyph: signGlyph, cosmetics: cosmetics),
+              ),
             ),
           const SizedBox(height: 14),
           Text(
