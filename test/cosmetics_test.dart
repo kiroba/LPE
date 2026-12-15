@@ -69,7 +69,7 @@ void main() {
     }
     // Free means visibly free: no lock icons anywhere in the choosers.
     expect(find.byIcon(Icons.lock), findsNothing);
-    expect(find.textContaining('most recent change'), findsOneWidget);
+    expect(find.textContaining('Changes stack'), findsOneWidget);
   });
 
   testWidgets('tapping a shirt chip reports the new appearance',

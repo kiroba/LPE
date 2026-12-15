@@ -119,9 +119,10 @@ String haloAxisValueLabel(String axis, String value) {
 String _title(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
 /// One person's Halo look: a base model plus one value per axis, and the
-/// recency order in which axes were changed (most recent first). The
-/// recency order is part of the value because the display rule needs it
-/// (see [resolveHaloDisplay]).
+/// recency order in which axes were changed (most recent first).
+/// Recency no longer decides what the stage shows (layered bakes
+/// stack the full recipe — see [resolveHaloDisplay]); it is kept in
+/// the value and codec for compatibility with saved looks.
 class HaloAppearance {
   const HaloAppearance({
     required this.baseModel,
@@ -334,36 +335,60 @@ String haloVariantStem(HaloAppearance a, String axis) {
 class HaloDisplay {
   const HaloDisplay.idle()
       : isIdle = true,
+        stem = null,
+        layerAxes = const [];
+  const HaloDisplay.still(this.stem)
+      : isIdle = false,
+        layerAxes = const [];
+  const HaloDisplay.layered(this.layerAxes)
+      : isIdle = false,
         stem = null;
-  const HaloDisplay.still(this.stem) : isIdle = false;
 
   /// True when the look is the model's default: the idle loop plays.
   final bool isIdle;
 
-  /// For a still: the bake stem to show (framing picks the suffix).
+  /// For a single-axis still: the bake stem to show (framing picks
+  /// the suffix). Null for idle and layered displays.
   final String? stem;
+
+  /// For a layered display: the non-default axes to composite over
+  /// the default bake (see halo_layered_bake.dart). Empty otherwise.
+  final List<String> layerAxes;
+
+  /// True when two or more axes are non-default and the stage must
+  /// composite the full recipe.
+  bool get isLayered => layerAxes.length > 1;
 }
 
-/// THE DISPLAY RULE (v1, spec §3 P4 as implemented):
+/// THE DISPLAY RULE (layered bakes, Dec 15, 2026):
 ///
 /// P3 baked variants ONE AXIS AT A TIME — there is no bake of
-/// "forest shirt AND black pants". So the stage shows the variant bake
-/// of the MOST RECENTLY CHANGED axis that is currently non-default;
-/// axes changed earlier (or changed back to default) are not visible
-/// until they become the most recent change again. When every axis is
-/// at the model's default, the default look shows as the idle loop.
+/// "forest shirt AND black pants". The v1 rule showed only the most
+/// recently changed axis, so every change appeared to revert the
+/// last (Kiro's phone test, Dec 11). Now the full recipe stacks:
+///  - every axis at default: the idle loop;
+///  - exactly one axis non-default: that axis's bake, untouched;
+///  - two or more: the layered compositor paints each axis's
+///    changed region over the default bake, so all changes show
+///    together and persist.
 ///
-/// This is a known v1 limitation, not a silent shortcut: layered
-/// part-bakes (shirt bake composited over pants bake from the same
-/// pass) are the future fix and are NOT part of P4.
+/// Recency ([HaloAppearance.changedOrder]) no longer decides what
+/// is visible; it stays in the codec for compatibility.
 HaloDisplay resolveHaloDisplay(HaloAppearance a) {
-  for (final axis in a.changedOrder) {
-    if (!a.isAxisDefault(axis)) {
-      return HaloDisplay.still(haloVariantStem(a, axis));
-    }
+  final changed = [
+    for (final axis in kHaloAxes)
+      if (!a.isAxisDefault(axis)) axis,
+  ];
+  if (changed.isEmpty) return const HaloDisplay.idle();
+  if (changed.length == 1) {
+    return HaloDisplay.still(haloVariantStem(a, changed.single));
   }
-  return const HaloDisplay.idle();
+  return HaloDisplay.layered(changed);
 }
+
+/// Bake stem of a model's default look, the layered compositor's
+/// base image.
+String haloDefaultStem(String model) => '${model}_default';
 
 /// Asset path for a still of [stem]; portrait framing is the bust bake,
 /// full-body framing the three-quarter bake.
