@@ -3,19 +3,17 @@
 // as parts that stay on, animation instead of a still, rigging set
 // properly).
 //
-// Slice 1 proof: the CC0 MakeHuman master (game_engine rig, 53
-// joints, skinned modular meshes — body / hair / suit / shoes /
-// brows / eyes) rendered live with flutter_scene, a procedural idle
-// sway on spine/head/arms (the master ships no animation clips yet),
+// Ship base (George's low-poly masters, Dec 15): lowpoly-male-01 /
+// lowpoly-female-01, ~1.0-1.1k triangles, 17-joint rig
+// (pelvis/spine/chest/neck/head, upperarm/forearm/hand .L/.R,
+// thigh/shin/foot .L/.R), rigid per-part weights, flat materials,
+// rest pose = relaxed stand. Rendered live with flutter_scene, a
+// procedural idle sway on chest/head/arms (no animation clips yet),
 // and part visibility so clothing and hair are geometry that sticks
-// through the motion, not pixels.
+// through the motion, not pixels. The CC0 MakeHuman master was the
+// pipeline proof/fallback body and is no longer bundled.
 //
 // Known limits of this slice, plainly:
-//  - The MakeHuman master is realistic-proportioned and ~39.5k
-//    triangles. The Dec 6 ruling says Halos are low-poly anime,
-//    never realistically human — so this master is the pipeline
-//    proof and fallback, not the ship base. The low-poly anime base
-//    replaces the asset, not this stage.
 //  - The glb ships as gzip+base64 text (assets/halo3d/) because the
 //    current push path is UTF-8 only. A real asset pipeline
 //    (.fsceneb / .omnimod packs) replaces that.
@@ -37,9 +35,13 @@ class HaloRiggedStage extends StatefulWidget {
   const HaloRiggedStage({
     super.key,
     required this.fallback,
+    this.model = 'male',
     this.showHair = true,
     this.showSuit = true,
   });
+
+  /// Base figure: 'male' or 'female' (the appearance model axis).
+  final String model;
 
   /// Shown while loading and if the 3D stage cannot run.
   final Widget fallback;
@@ -62,8 +64,8 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
 
   /// Bones driven by the procedural idle, with their rest rotations.
   final Map<String, (Node, vm.Quaternion)> _idleBones = {};
-  Node? _hairNode;
-  Node? _suitNode;
+  final List<Node> _hairNodes = [];
+  final List<Node> _suitNodes = [];
 
   @override
   void initState() {
@@ -74,19 +76,30 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
   Future<void> _load() async {
     try {
       final b64 =
-          await rootBundle.loadString('assets/halo3d/master.glb.gz.b64');
+          await rootBundle.loadString(
+          'assets/halo3d/lowpoly-${widget.model}-01.glb.gz.b64');
       final bytes = GZipCodec().decode(base64Decode(b64.replaceAll('\n', '')));
       final model =
           await Node.fromGlbBytes(Uint8List.fromList(bytes));
       final scene = Scene()
         ..directionalLight = DirectionalLight(intensity: 3.0)
         ..add(model);
-      for (final bone in ['spine_02', 'head', 'upperarm_l', 'upperarm_r']) {
+      for (final bone in ['chest', 'head', 'upperarm.L', 'upperarm.R']) {
         final node = model.getChildByName(bone);
         if (node != null) _idleBones[bone] = (node, node.rotation.clone());
       }
-      _hairNode = model.getChildByName('Human.short01');
-      _suitNode = model.getChildByName('Human.male_casualsuit01');
+      for (final part in [
+        'hair_cap', 'hair_skirt', 'hair_panel', 'hair_lock.L', 'hair_lock.R'
+      ]) {
+        final node = model.getChildByName(part);
+        if (node != null) _hairNodes.add(node);
+      }
+      for (final part in [
+        'torso_upper', 'torso_lower', 'sleeve.L', 'sleeve.R'
+      ]) {
+        final node = model.getChildByName(part);
+        if (node != null) _suitNodes.add(node);
+      }
       _applyParts();
       final bounds = model.combinedWorldBounds;
       if (!mounted) return;
@@ -110,14 +123,31 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
   }
 
   void _applyParts() {
-    _hairNode?.visible = widget.showHair;
-    _suitNode?.visible = widget.showSuit;
+    for (final node in _hairNodes) {
+      node.visible = widget.showHair;
+    }
+    for (final node in _suitNodes) {
+      node.visible = widget.showSuit;
+    }
   }
 
   @override
   void didUpdateWidget(HaloRiggedStage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _applyParts();
+    if (oldWidget.model != widget.model) {
+      _ticker?.dispose();
+      _ticker = null;
+      _idleBones.clear();
+      _hairNodes.clear();
+      _suitNodes.clear();
+      setState(() {
+        _scene = null;
+        _error = null;
+      });
+      _load();
+    } else {
+      _applyParts();
+    }
   }
 
   /// Procedural idle: gentle breathing sway so the character is
@@ -132,10 +162,10 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
           rest * vm.Quaternion.axisAngle(axis, radians);
     }
 
-    sway('spine_02', vm.Vector3(1, 0, 0), math.sin(t * 1.6) * 0.03);
+    sway('chest', vm.Vector3(1, 0, 0), math.sin(t * 1.6) * 0.03);
     sway('head', vm.Vector3(0, 1, 0), math.sin(t * 0.7) * 0.12);
-    sway('upperarm_l', vm.Vector3(1, 0, 0), math.sin(t * 1.6) * 0.05);
-    sway('upperarm_r', vm.Vector3(1, 0, 0), math.sin(t * 1.6 + 0.4) * 0.05);
+    sway('upperarm.L', vm.Vector3(1, 0, 0), math.sin(t * 1.6) * 0.05);
+    sway('upperarm.R', vm.Vector3(1, 0, 0), math.sin(t * 1.6 + 0.4) * 0.05);
   }
 
   @override

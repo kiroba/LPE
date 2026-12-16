@@ -106,6 +106,7 @@ class HaloStage extends StatelessWidget {
             // Rigged character first (Dec 15 ruling); the baked
             // render is only the fallback if 3D cannot run.
             HaloRiggedStage(
+              model: appearance!.baseModel,
               fallback: HaloRenderView(
                 appearance: appearance!,
                 framing: framing,
