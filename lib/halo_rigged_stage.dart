@@ -1,25 +1,25 @@
 // HaloRiggedStage — the Halo as a real rigged character on the
-// stage (Kiro ruling, Dec 15, 2026: no more baked pictures; clothing
-// as parts that stay on, animation instead of a still, rigging set
-// properly).
+// stage (Kiro ruling, Dec 15, 2026: no baked pictures; clothing as
+// parts that stay on, animation instead of a still).
 //
-// Ship base (George's low-poly masters, Dec 15): lowpoly-male-01 /
-// lowpoly-female-01, ~1.0-1.1k triangles, 17-joint rig
-// (pelvis/spine/chest/neck/head, upperarm/forearm/hand .L/.R,
-// thigh/shin/foot .L/.R), rigid per-part weights, flat materials,
-// rest pose = relaxed stand. Rendered live with flutter_scene, a
-// procedural idle sway on chest/head/arms (no animation clips yet),
-// and part visibility so clothing and hair are geometry that sticks
-// through the motion, not pixels. The CC0 MakeHuman master was the
-// pipeline proof/fallback body and is no longer bundled.
+// Ship base: George's low-poly masters (lowpoly-male-01 /
+// lowpoly-female-01, ~1.0-1.1k triangles, 17-joint rig, rigid
+// per-part weights, flat materials, rest pose = relaxed stand).
+// The recipe drives the rig per axis — every chip tap lands
+// visibly on the character and stacks with the rest:
+//  - skin / shirt / pants / shoes / hair colour: material tints on
+//    the parts wearing that category.
+//  - hair style: part-visibility combos (cap / skirt / panel /
+//    locks) per style.
+//  - crown cosmetic: a gold ring parented to the head bone.
+// Idle is procedural (no clips in the masters yet) but sized to
+// read on a phone: breathing chest, head look-around, arm swing,
+// pelvis bob. If Flutter GPU cannot run, [fallback] takes the
+// panel — the Halo never blanks.
 //
-// Known limits of this slice, plainly:
-//  - The glb ships as gzip+base64 text (assets/halo3d/) because the
-//    current push path is UTF-8 only. A real asset pipeline
-//    (.fsceneb / .omnimod packs) replaces that.
-//  - Idle is procedural bone sway until authored clips land.
-// If Flutter GPU is unavailable, [fallback] (the baked stage) takes
-// the panel — the Halo never blanks.
+// Known limit: the glb ships as gzip+base64 text (assets/halo3d/)
+// because the current push path is UTF-8 only. A real asset
+// pipeline (.fsceneb / .omnimod packs) replaces that.
 import 'dart:convert';
 import 'dart:io' show GZipCodec;
 import 'dart:math' as math;
@@ -31,24 +31,103 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'halo_appearance.dart';
+
+/// Axis palettes (sRGB hex). The masters' flat materials are tinted
+/// to these; defaults match the shipped look in the notes.
+const Map<String, Map<String, int>> _palettes = {
+  'skin': {
+    '1': 0xF2C9A4,
+    '2': 0xE8B898,
+    '3': 0xC98E64,
+    '4': 0x9C6642,
+    '5': 0x6F4527,
+  },
+  'shirt': {
+    'blue': 0x3A5F9E,
+    'forest': 0x2E6B4F,
+    'rust': 0xB3542E,
+    'plum': 0x6E3A6B,
+    'charcoal': 0x3A3A40,
+    'cream': 0xEFE3C8,
+  },
+  'pants': {
+    'indigo': 0x2E3D66,
+    'black': 0x222226,
+    'khaki': 0xB8A276,
+    'grey': 0x7A7E85,
+    'olive': 0x5A6136,
+  },
+  'shoes': {
+    'brown': 0x7A4A28,
+    'black': 0x26221F,
+    'white': 0xF2F2F2,
+    'grey': 0x8A8F96,
+    'red': 0xB03030,
+  },
+  'hairColor': {
+    'black': 0x1C1712,
+    'darkbrown': 0x3A2618,
+    'brown': 0x6B4226,
+    'auburn': 0x8A3B1E,
+    'blonde': 0xD9B45C,
+    'grey': 0xB9BDC2,
+  },
+};
+
+/// Which parts wear each tintable category.
+const Map<String, List<String>> _categoryParts = {
+  'skin': [
+    'head', 'neck', 'ear.L', 'ear.R', 'nose',
+    'upperarm.L', 'upperarm.R', 'forearm.L', 'forearm.R',
+    'hand.L', 'hand.R',
+  ],
+  'shirt': ['torso_upper', 'torso_lower', 'sleeve.L', 'sleeve.R'],
+  'pants': ['hips', 'thigh.L', 'thigh.R', 'shin.L', 'shin.R'],
+  'shoes': ['shoe.L', 'shoe.R'],
+  'hairColor': [
+    'hair_cap', 'hair_skirt', 'hair_panel', 'hair_lock.L', 'hair_lock.R',
+    'brow.L', 'brow.R',
+  ],
+};
+
+/// Hair style = which hair parts show.
+const Map<String, List<String>> _hairStyles = {
+  'short01': ['hair_cap'],
+  'short02': ['hair_cap', 'hair_skirt'],
+  'short03': ['hair_cap', 'hair_skirt'],
+  'bob01': ['hair_cap', 'hair_skirt'],
+  'long01': [
+    'hair_cap', 'hair_skirt', 'hair_panel', 'hair_lock.L', 'hair_lock.R'
+  ],
+};
+
+vm.Vector4 _linearColor(int srgb) {
+  double channel(int v) => math.pow(v / 255.0, 2.2).toDouble();
+  return vm.Vector4(
+    channel((srgb >> 16) & 0xFF),
+    channel((srgb >> 8) & 0xFF),
+    channel(srgb & 0xFF),
+    1,
+  );
+}
+
 class HaloRiggedStage extends StatefulWidget {
   const HaloRiggedStage({
     super.key,
     required this.fallback,
-    this.model = 'male',
-    this.showHair = true,
-    this.showSuit = true,
+    required this.appearance,
+    this.crownEquipped = false,
   });
-
-  /// Base figure: 'male' or 'female' (the appearance model axis).
-  final String model;
 
   /// Shown while loading and if the 3D stage cannot run.
   final Widget fallback;
 
-  /// Part visibility: hair and suit are skinned meshes on the rig.
-  final bool showHair;
-  final bool showSuit;
+  /// The recipe driving the rig.
+  final HaloAppearance appearance;
+
+  /// Crown cosmetic equipped (head_socket_crown).
+  final bool crownEquipped;
 
   @override
   State<HaloRiggedStage> createState() => _HaloRiggedStageState();
@@ -62,10 +141,11 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
   Ticker? _ticker;
   Duration _elapsed = Duration.zero;
 
-  /// Bones driven by the procedural idle, with their rest rotations.
+  Node? _model;
   final Map<String, (Node, vm.Quaternion)> _idleBones = {};
-  final List<Node> _hairNodes = [];
-  final List<Node> _suitNodes = [];
+  Node? _pelvis;
+  vm.Vector3? _pelvisRest;
+  Node? _crown;
 
   @override
   void initState() {
@@ -75,32 +155,22 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
 
   Future<void> _load() async {
     try {
-      final b64 =
-          await rootBundle.loadString(
-          'assets/halo3d/lowpoly-${widget.model}-01.glb.gz.b64');
+      final b64 = await rootBundle.loadString(
+          'assets/halo3d/lowpoly-${widget.appearance.baseModel}-01.glb.gz.b64');
       final bytes = GZipCodec().decode(base64Decode(b64.replaceAll('\n', '')));
-      final model =
-          await Node.fromGlbBytes(Uint8List.fromList(bytes));
+      final model = await Node.fromGlbBytes(Uint8List.fromList(bytes));
       final scene = Scene()
         ..directionalLight = DirectionalLight(intensity: 3.0)
         ..add(model);
+      _model = model;
       for (final bone in ['chest', 'head', 'upperarm.L', 'upperarm.R']) {
         final node = model.getChildByName(bone);
         if (node != null) _idleBones[bone] = (node, node.rotation.clone());
       }
-      for (final part in [
-        'hair_cap', 'hair_skirt', 'hair_panel', 'hair_lock.L', 'hair_lock.R'
-      ]) {
-        final node = model.getChildByName(part);
-        if (node != null) _hairNodes.add(node);
-      }
-      for (final part in [
-        'torso_upper', 'torso_lower', 'sleeve.L', 'sleeve.R'
-      ]) {
-        final node = model.getChildByName(part);
-        if (node != null) _suitNodes.add(node);
-      }
-      _applyParts();
+      _pelvis = model.getChildByName('pelvis');
+      _pelvisRest = _pelvis?.position.clone();
+      _crown = _buildCrown(model);
+      _applyRecipe();
       final bounds = model.combinedWorldBounds;
       if (!mounted) return;
       setState(() {
@@ -122,50 +192,111 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
     }
   }
 
-  void _applyParts() {
-    for (final node in _hairNodes) {
-      node.visible = widget.showHair;
+  /// Gold crown ring parented to the head bone so it rides the idle.
+  Node? _buildCrown(Node model) {
+    final head = model.getChildByName('head');
+    if (head == null) return null;
+    final gold = PhysicallyBasedMaterial()
+      ..baseColorFactor = _linearColor(0xE8B93C)
+      ..metallicFactor = 0.9
+      ..roughnessFactor = 0.35;
+    final crown = Node(
+      name: 'crown',
+      mesh: Mesh(
+        CylinderGeometry(
+          bottomRadius: 0.115,
+          topRadius: 0.125,
+          height: 0.09,
+          radialSegments: 12,
+          bottomCap: false,
+          topCap: false,
+        ),
+        gold,
+      ),
+    );
+    crown.position = vm.Vector3(0, 0.30, 0);
+    crown.rotation =
+        vm.Quaternion.axisAngle(vm.Vector3(1, 0, 0), 0.12);
+    head.add(crown);
+    return crown;
+  }
+
+  /// Every axis lands on the rig, stacked.
+  void _applyRecipe() {
+    final model = _model;
+    if (model == null) return;
+    final a = widget.appearance;
+    final values = {
+      'skin': '${a.skinTone}',
+      'shirt': a.shirt,
+      'pants': a.pants,
+      'shoes': a.shoes,
+      'hairColor': a.hairColor,
+    };
+    values.forEach((axis, value) {
+      final hex = _palettes[axis]?[value];
+      if (hex == null) return;
+      final color = _linearColor(hex);
+      for (final part in _categoryParts[axis]!) {
+        final node = model.getChildByName(part);
+        final mesh = node?.mesh;
+        if (mesh == null) continue;
+        for (final primitive in mesh.primitives) {
+          final material = primitive.material;
+          if (material is PhysicallyBasedMaterial) {
+            material.baseColorFactor = color.clone();
+          }
+        }
+      }
+    });
+    final showing = _hairStyles[a.hairStyle] ?? _hairStyles['short01']!;
+    for (final part in [
+      'hair_cap', 'hair_skirt', 'hair_panel', 'hair_lock.L', 'hair_lock.R'
+    ]) {
+      model.getChildByName(part)?.visible = showing.contains(part);
     }
-    for (final node in _suitNodes) {
-      node.visible = widget.showSuit;
-    }
+    _crown?.visible = widget.crownEquipped;
   }
 
   @override
   void didUpdateWidget(HaloRiggedStage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.model != widget.model) {
+    if (oldWidget.appearance.baseModel != widget.appearance.baseModel) {
       _ticker?.dispose();
       _ticker = null;
       _idleBones.clear();
-      _hairNodes.clear();
-      _suitNodes.clear();
       setState(() {
         _scene = null;
         _error = null;
       });
       _load();
     } else {
-      _applyParts();
+      _applyRecipe();
     }
   }
 
-  /// Procedural idle: gentle breathing sway so the character is
-  /// never a still. Replaced by authored clips when they land.
+  /// Procedural idle sized to read on a phone: breathing chest,
+  /// head look-around, arm swing, pelvis bob. Authored clips
+  /// replace this when they land.
   void _poseIdle() {
     final t = _elapsed.inMilliseconds / 1000.0;
     void sway(String bone, vm.Vector3 axis, double radians) {
       final entry = _idleBones[bone];
       if (entry == null) return;
       final (node, rest) = entry;
-      node.rotation =
-          rest * vm.Quaternion.axisAngle(axis, radians);
+      node.rotation = rest * vm.Quaternion.axisAngle(axis, radians);
     }
 
-    sway('chest', vm.Vector3(1, 0, 0), math.sin(t * 1.6) * 0.03);
-    sway('head', vm.Vector3(0, 1, 0), math.sin(t * 0.7) * 0.12);
-    sway('upperarm.L', vm.Vector3(1, 0, 0), math.sin(t * 1.6) * 0.05);
-    sway('upperarm.R', vm.Vector3(1, 0, 0), math.sin(t * 1.6 + 0.4) * 0.05);
+    final breath = math.sin(t * 1.9);
+    sway('chest', vm.Vector3(1, 0, 0), breath * 0.07);
+    sway('head', vm.Vector3(0, 1, 0), math.sin(t * 0.8) * 0.28);
+    sway('upperarm.L', vm.Vector3(1, 0, 0), math.sin(t * 1.9) * 0.16);
+    sway('upperarm.R', vm.Vector3(1, 0, 0), math.sin(t * 1.9 + 0.5) * 0.16);
+    final pelvis = _pelvis;
+    final rest = _pelvisRest;
+    if (pelvis != null && rest != null) {
+      pelvis.position = rest + vm.Vector3(0, breath * 0.018, 0);
+    }
   }
 
   @override
