@@ -863,9 +863,9 @@ class _LpeHomeState extends State<LpeHome> {
             Text('Appearance', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 4),
             const Text(
-              'Your Halo\'s basic look — baked renders of the default '
-              'characters, customised by recipe. Kept on this phone; the '
-              'node profile carries your cosmetics, not your look (yet).',
+              'Your Halo\'s basic look, customised by recipe on the '
+              'character. Kept on this phone; the node profile carries '
+              'your cosmetics, not your look (yet).',
               style: TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 12),
@@ -926,7 +926,7 @@ class _LpeHomeState extends State<LpeHome> {
             const Text(
               'Skeleton scope: the profile still posts avatar '
               'default_m_01; your appearance above is rendered locally '
-              'from the bakes and kept on this phone. Handles are '
+              'on the character and kept on this phone. Handles are '
               'lowercase — 3–20 chars of a–z, 0–9 '
               'or _ (the node adds the @ itself). Your sign is kept on '
               'this phone for now — the node profile schema gains a sign '
