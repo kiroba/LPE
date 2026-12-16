@@ -146,6 +146,7 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
   Node? _pelvis;
   vm.Vector3? _pelvisRest;
   Node? _crown;
+  Node? _haloRing;
 
   @override
   void initState() {
@@ -170,6 +171,7 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
       _pelvis = model.getChildByName('pelvis');
       _pelvisRest = _pelvis?.position.clone();
       _crown = _buildCrown(model);
+      _haloRing = _buildHaloRing(model);
       _applyRecipe();
       final bounds = model.combinedWorldBounds;
       if (!mounted) return;
@@ -192,21 +194,24 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
     }
   }
 
-  /// Gold crown ring parented to the head bone so it rides the idle.
+  /// Gold crown parented to the head bone so it rides the idle.
+  /// Separate optional cosmetic — never confused with the halo ring:
+  /// it sits ON the head, spiked; the ring floats above it.
   Node? _buildCrown(Node model) {
     final head = model.getChildByName('head');
     if (head == null) return null;
     final gold = PhysicallyBasedMaterial()
       ..baseColorFactor = _linearColor(0xE8B93C)
-      ..metallicFactor = 0.9
-      ..roughnessFactor = 0.35;
+      ..emissiveFactor = _linearColor(0x8A6414)
+      ..metallicFactor = 0.1
+      ..roughnessFactor = 0.4;
     final crown = Node(
       name: 'crown',
       mesh: Mesh(
         CylinderGeometry(
-          bottomRadius: 0.115,
-          topRadius: 0.125,
-          height: 0.09,
+          bottomRadius: 0.13,
+          topRadius: 0.14,
+          height: 0.11,
           radialSegments: 12,
           bottomCap: false,
           topCap: false,
@@ -214,11 +219,56 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
         gold,
       ),
     );
-    crown.position = vm.Vector3(0, 0.30, 0);
-    crown.rotation =
-        vm.Quaternion.axisAngle(vm.Vector3(1, 0, 0), 0.12);
+    crown.position = vm.Vector3(0, 0.27, 0);
+    crown.rotation = vm.Quaternion.axisAngle(vm.Vector3(1, 0, 0), 0.10);
+    for (var i = 0; i < 6; i++) {
+      final angle = i * math.pi / 3;
+      final spike = Node(
+        name: 'crown_spike_$i',
+        mesh: Mesh(
+          CylinderGeometry(
+            bottomRadius: 0.028,
+            topRadius: 0.0,
+            height: 0.09,
+            radialSegments: 6,
+          ),
+          gold,
+        ),
+      );
+      spike.position =
+          vm.Vector3(math.cos(angle) * 0.135, 0.09, math.sin(angle) * 0.135);
+      crown.add(spike);
+    }
     head.add(crown);
     return crown;
+  }
+
+  /// The halo ring: part of being a Halo, always present, never a
+  /// cosmetic toggle. Canon: Halos only — sprites and enemies never
+  /// have halos. Floats above the head (and above the crown when
+  /// worn), parented to the head bone so it follows the idle
+  /// look-around and bob without clipping hair.
+  Node? _buildHaloRing(Node model) {
+    final head = model.getChildByName('head');
+    if (head == null) return null;
+    final glow = UnlitMaterial()
+      ..baseColorFactor = vm.Vector4(1.5, 1.15, 0.45, 1);
+    final ring = Node(
+      name: 'halo_ring',
+      mesh: Mesh(
+        TorusGeometry(
+          radius: 0.16,
+          tubeRadius: 0.014,
+          radialSegments: 40,
+          tubularSegments: 12,
+        ),
+        glow,
+      ),
+    );
+    ring.position = vm.Vector3(0, 0.46, 0);
+    ring.rotation = vm.Quaternion.axisAngle(vm.Vector3(1, 0, 0), 0.18);
+    head.add(ring);
+    return ring;
   }
 
   /// Every axis lands on the rig, stacked.
@@ -292,6 +342,13 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
     sway('head', vm.Vector3(0, 1, 0), math.sin(t * 0.8) * 0.28);
     sway('upperarm.L', vm.Vector3(1, 0, 0), math.sin(t * 1.9) * 0.16);
     sway('upperarm.R', vm.Vector3(1, 0, 0), math.sin(t * 1.9 + 0.5) * 0.16);
+    final ring = _haloRing;
+    if (ring != null) {
+      ring.position =
+          vm.Vector3(0, 0.46 + math.sin(t * 1.9 + 0.6) * 0.015, 0);
+      ring.rotation = vm.Quaternion.axisAngle(
+          vm.Vector3(1, 0, 0), 0.18 + math.sin(t * 0.8) * 0.05);
+    }
     final pelvis = _pelvis;
     final rest = _pelvisRest;
     if (pelvis != null && rest != null) {
