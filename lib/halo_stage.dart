@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'halo_appearance.dart';
 import 'halo_render.dart';
+import 'halo_rigged_stage.dart';
 
 /// The app-local theme seed store key and its default (a deep violet-blue —
 /// the night the first Halo was sealed).
@@ -102,12 +103,18 @@ class HaloStage extends StatelessWidget {
           if (appearance == null)
             _BreathingHalo(seed: seed, glyph: signGlyph, cosmetics: cosmetics)
           else
-            HaloRenderView(
+            // Rigged character first (Dec 15 ruling); the baked
+            // render is only the fallback if 3D cannot run.
+            HaloRiggedStage(
               appearance: appearance!,
-              framing: framing,
               crownEquipped: cosmetics.contains('head_socket_crown'),
-              fallback: _BreathingHalo(
-                  seed: seed, glyph: signGlyph, cosmetics: cosmetics),
+              fallback: HaloRenderView(
+                appearance: appearance!,
+                framing: framing,
+                crownEquipped: cosmetics.contains('head_socket_crown'),
+                fallback: _BreathingHalo(
+                    seed: seed, glyph: signGlyph, cosmetics: cosmetics),
+              ),
             ),
           const SizedBox(height: 14),
           Text(
@@ -620,10 +627,9 @@ class AppearanceChoosers extends StatelessWidget {
         ],
         const SizedBox(height: 12),
         const Text(
-          'Every option here is free — these are the basic recipe '
-          'variants of your Halo, baked from the same master. One bake '
-          'shows one change at a time: the stage shows your most '
-          'recent change (layered bakes come later).',
+          'Every option here is free. Your Halo is a real character: '
+          'every change lands on them and stays — skin, hair, top, '
+          'bottom and shoes all stack together.',
           style: TextStyle(fontSize: 12),
         ),
       ],

@@ -19,6 +19,7 @@ dependencies:
   cryptography: ^2.7.0
   crypto: ^3.0.3
   flutter_secure_storage: ^9.2.4
+  flutter_scene: ^0.24.6
 
 dev_dependencies:
   flutter_test:
@@ -34,3 +35,4 @@ flutter:
   # ~3.7 MB total.
   assets:
     - assets/halo/
+    - assets/halo3d/
