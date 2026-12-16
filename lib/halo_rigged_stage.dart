@@ -165,10 +165,10 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
         ..add(model);
       _model = model;
       for (final bone in ['chest', 'head', 'upperarm.L', 'upperarm.R']) {
-        final node = model.getChildByName(bone);
+        final node = _findJoint(model, bone);
         if (node != null) _idleBones[bone] = (node, node.rotation.clone());
       }
-      _pelvis = model.getChildByName('pelvis');
+      _pelvis = _findJoint(model, 'pelvis');
       _pelvisRest = _pelvis?.position.clone();
       _crown = _buildCrown(model);
       _haloRing = _buildHaloRing(model);
@@ -194,11 +194,36 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
     }
   }
 
+
+  /// Finds a rig joint by name. The masters name parts after their
+  /// bones, so 'head' and 'upperarm.L' exist twice: as joints and
+  /// as skinned mesh nodes hanging off the rig root at identity.
+  /// getChildByName can return the mesh node — slice 3A parented
+  /// the halo ring to it and the ring rendered at shin height on
+  /// Kiro's phone (y=0.46 from the origin). Joints are the matches
+  /// with no mesh; every same-named part node carries one.
+  Node? _findJoint(Node model, String name) {
+    Node? found;
+    void walk(Node node) {
+      if (found != null) return;
+      if (node.name == name && node.mesh == null) {
+        found = node;
+        return;
+      }
+      for (final child in node.children) {
+        walk(child);
+      }
+    }
+
+    walk(model);
+    return found;
+  }
+
   /// Gold crown parented to the head bone so it rides the idle.
   /// Separate optional cosmetic — never confused with the halo ring:
   /// it sits ON the head, spiked; the ring floats above it.
   Node? _buildCrown(Node model) {
-    final head = model.getChildByName('head');
+    final head = _findJoint(model, 'head');
     if (head == null) return null;
     final gold = PhysicallyBasedMaterial()
       ..baseColorFactor = _linearColor(0xE8B93C)
@@ -249,7 +274,7 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
   /// worn), parented to the head bone so it follows the idle
   /// look-around and bob without clipping hair.
   Node? _buildHaloRing(Node model) {
-    final head = model.getChildByName('head');
+    final head = _findJoint(model, 'head');
     if (head == null) return null;
     final glow = UnlitMaterial()
       ..baseColorFactor = vm.Vector4(1.5, 1.15, 0.45, 1);
