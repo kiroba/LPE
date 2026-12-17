@@ -52,6 +52,9 @@ const List<(String, String, String)> kCosmeticCatalog = [
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   StargateIdentity.seedStore = SecureStorageSeedStore();
+  // Omni-Core-UI v0.3.0: storage is no longer implicit — point omni_core at
+  // the same SQLite identity/event log the old package used.
+  useSqliteCoreStorage();
   runApp(const LpeApp());
 }
 
