@@ -155,6 +155,7 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
   Node? _haloRing;
   HaloAutonomy? _autonomy;
   double _lookYaw = 0, _bodyTurn = 0, _wanderX = 0;
+  double _lastT = 0;
 
   @override
   void initState() {
@@ -383,10 +384,20 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
     // Ruled autonomy v0: ease toward the current choice's look
     // target / body turn / wander. Bounds live in halo_autonomy.
     final choice = _autonomy?.choiceAt(t);
-    double ease(double cur, double target) => cur + (target - cur) * 0.03;
-    _lookYaw = ease(_lookYaw, choice?.lookYaw ?? math.sin(t * 0.8) * 0.28);
-    _bodyTurn = ease(_bodyTurn, choice?.bodyTurn ?? 0);
-    _wanderX = ease(_wanderX, choice?.wanderX ?? 0);
+    // Time-based motion (frame-rate independent): turn leads fast,
+    // travel capped ~0.38 m/s so edge-to-edge reads as walking the
+    // stage over ~3s, then holds until the next choice.
+    final dt = (t - _lastT).clamp(0.0, 0.1);
+    _lastT = t;
+    double approach(double cur, double target, double rate) {
+      final step = rate * dt;
+      if ((target - cur).abs() <= step) return target;
+      return cur + step * (target > cur ? 1 : -1);
+    }
+    _lookYaw = approach(
+        _lookYaw, choice?.lookYaw ?? math.sin(t * 0.8) * 0.28, 1.2);
+    _bodyTurn = approach(_bodyTurn, choice?.bodyTurn ?? 0, 1.6);
+    _wanderX = approach(_wanderX, choice?.wanderX ?? 0, 0.38);
     sway('head', vm.Vector3(0, 1, 0), _lookYaw);
     final model = _model;
     if (model != null) {

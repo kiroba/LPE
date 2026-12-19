@@ -99,10 +99,11 @@ class HaloChoice {
   /// Head look target, radians, ruled bound ±0.45.
   final double lookYaw;
 
-  /// Small body turn, radians, ruled bound ±0.35.
+  /// Body turn toward travel, radians, bound ±0.65 (turn leads).
   final double bodyTurn;
 
-  /// Small stage wander offset, metres, ruled bound ±0.12.
+  /// Stage-edge wander offset, metres, magnitude 0.45–0.65.
+  /// Dec 17 phone proof: ±0.12 read as idle sway, not wander.
   final double wanderX;
 
   /// 0 breathe, 1 stretch, 2 sway — sign-weighted.
@@ -127,17 +128,23 @@ class HaloAutonomy {
       _ => 0.3,
     };
     final choices = <HaloChoice>[];
-    var t = 3.0 + rng.nextDouble() * 3.0;
+    // First wander ~4s, then edge-to-edge every 7.5–9.5s: travel
+    // ~3s at stage speed, then a readable hold at the edge.
+    var t = 3.5 + rng.nextDouble();
+    var side = rng.nextBool() ? 1.0 : -1.0;
     while (t < seconds) {
       final roll = rng.nextDouble();
+      final edge = 0.45 + rng.nextDouble() * 0.20;
       choices.add(HaloChoice(
         atSeconds: t,
-        lookYaw: (rng.nextDouble() * 2 - 1) * 0.45,
-        bodyTurn: (rng.nextDouble() * 2 - 1) * 0.35,
-        wanderX: (rng.nextDouble() * 2 - 1) * 0.12,
+        lookYaw: side * (0.25 + rng.nextDouble() * 0.20),
+        // Turn leads travel: body faces where it is going.
+        bodyTurn: side * (0.50 + rng.nextDouble() * 0.15),
+        wanderX: side * edge,
         idleVariant: roll < stretchW ? 1 : (roll < stretchW + 0.3 ? 2 : 0),
       ));
-      t += 5.0 + rng.nextDouble() * 6.0;
+      side = -side;
+      t += 7.5 + rng.nextDouble() * 2.0;
     }
     return choices;
   }

@@ -38,16 +38,37 @@ void main() {
           {'handle': 'kiro.3531'}, signName: 'Aries');
       final a = HaloAutonomy(persona).schedule();
       final b = HaloAutonomy(persona).schedule();
-      expect(a.length, greaterThanOrEqualTo(5));
+      expect(a.length, greaterThanOrEqualTo(6));
       expect(a.length, b.length);
       for (var i = 0; i < a.length; i++) {
         expect(a[i].atSeconds, b[i].atSeconds);
         expect(a[i].lookYaw, b[i].lookYaw);
         expect(a[i].lookYaw.abs(), lessThanOrEqualTo(0.45));
-        expect(a[i].bodyTurn.abs(), lessThanOrEqualTo(0.35));
-        expect(a[i].wanderX.abs(), lessThanOrEqualTo(0.12));
+        expect(a[i].bodyTurn.abs(), lessThanOrEqualTo(0.65));
+        expect(a[i].wanderX.abs(), inInclusiveRange(0.45, 0.65));
       }
-      expect(a.first.atSeconds, lessThan(6));
+      expect(a.first.atSeconds, lessThan(4.5));
+    });
+
+    test('Kiro exact seed: readable edge wander, turn leads, holds', () {
+      // @kiro.3531 / Sagittarius — the Dec 17 phone-proof identity.
+      // Old schedule wandered max 0.076m: invisible. New must travel.
+      final a = HaloAutonomy(HaloPersona.fromProfile(
+              {'handle': 'kiro.3531'}, signName: 'Sagittarius'))
+          .schedule();
+      expect(a.first.atSeconds, inInclusiveRange(3.5, 4.5));
+      for (var i = 0; i < a.length; i++) {
+        expect(a[i].wanderX.abs(), greaterThanOrEqualTo(0.45));
+        expect(a[i].bodyTurn.sign, a[i].wanderX.sign,
+            reason: 'turn faces travel direction');
+        if (i > 0) {
+          expect(a[i].wanderX.sign, -a[i - 1].wanderX.sign,
+              reason: 'alternates stage edges');
+          expect(a[i].atSeconds - a[i - 1].atSeconds,
+              greaterThanOrEqualTo(7.5),
+              reason: 'travel plus hold before next choice');
+        }
+      }
     });
     test('different Halo, different schedule', () {
       final a = HaloAutonomy(HaloPersona.fromProfile(
