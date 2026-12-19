@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'halo_appearance.dart';
 import 'halo_render.dart';
+import 'halo_autonomy.dart';
 import 'halo_rigged_stage.dart';
 
 /// The app-local theme seed store key and its default (a deep violet-blue —
@@ -55,6 +56,7 @@ class HaloStage extends StatelessWidget {
     required this.onColorPicked,
     this.cosmetics = const [],
     this.appearance,
+    this.persona,
     this.framing = HaloFraming.portrait,
   });
 
@@ -74,6 +76,9 @@ class HaloStage extends StatelessWidget {
   /// disc below remains the fallback if a bake fails to load, and the
   /// whole stage when no appearance is given.
   final HaloAppearance? appearance;
+
+  /// Persona read-only v0: greeting line + autonomy seed.
+  final HaloPersona? persona;
 
   /// Portrait (Home: bust bake) or full body (Creator: three-quarter).
   final HaloFraming framing;
@@ -108,6 +113,7 @@ class HaloStage extends StatelessWidget {
             HaloRiggedStage(
               appearance: appearance!,
               crownEquipped: cosmetics.contains('head_socket_crown'),
+              persona: persona,
               fallback: HaloRenderView(
                 appearance: appearance!,
                 framing: framing,
@@ -125,6 +131,17 @@ class HaloStage extends StatelessWidget {
                 ),
             textAlign: TextAlign.center,
           ),
+          if (persona != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              persona!.greeting,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium
+                  ?.copyWith(color: Colors.white70),
+              textAlign: TextAlign.center,
+            ),
+          ],
           const SizedBox(height: 6),
           Chip(
             avatar: Text(signGlyph),

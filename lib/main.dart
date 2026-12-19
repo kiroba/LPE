@@ -19,6 +19,7 @@ import 'package:omni_core_ui/omni_core_ui.dart';
 
 import 'halo_appearance.dart';
 import 'halo_render.dart';
+import 'halo_autonomy.dart';
 import 'halo_stage.dart';
 import 'lpe_api.dart';
 import 'lpe_identity.dart';
@@ -610,6 +611,11 @@ class _LpeHomeState extends State<LpeHome> {
                   onColorPicked: _pickColor,
                   cosmetics: _cosmetics,
                   appearance: _appearance,
+                  persona: HaloPersona.fromProfile(
+                    _profile,
+                    signName: _signData.$2,
+                    typedHandle: _handleCtrl.text,
+                  ),
                   framing: HaloFraming.fullBody,
                 ),
               ),
