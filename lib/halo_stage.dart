@@ -29,6 +29,26 @@ const List<(String, Color)> kHaloSwatches = [
   ('Crimson', Color(0xFFE53935)),
 ];
 
+/// Customize sheet height cap (Kiro ruling, Dec 22, 2026 — option A:
+/// the Halo is always visible above the customize sheet). The sheet
+/// may take at most this fraction of the screen height; the rest is
+/// the Halo's, front and centre, while customizing.
+const double kCustomizeSheetHeightFraction = 0.47;
+
+/// Vertical space reserved at the top of the stage for the node
+/// banner pill, so the banner can never sit over the Halo's ring.
+const double kNodeBannerClearance = 64;
+
+/// The rectangle the Halo stage occupies while the customize sheet
+/// is open: below the node banner, above the capped sheet. The two
+/// never overlap, by construction.
+Rect customizeHaloRect(Size screen, double safeTop) => Rect.fromLTRB(
+      0,
+      safeTop + kNodeBannerClearance,
+      screen.width,
+      screen.height * (1 - kCustomizeSheetHeightFraction),
+    );
+
 ThemeData haloTheme(Color seed) => ThemeData(
       colorScheme: ColorScheme.fromSeed(
         seedColor: seed,
@@ -56,6 +76,7 @@ class HaloStage extends StatelessWidget {
     this.cosmetics = const [],
     this.appearance,
     this.framing = HaloFraming.portrait,
+    this.compact = false,
   });
 
   final Color seed;
@@ -78,8 +99,32 @@ class HaloStage extends StatelessWidget {
   /// Portrait (Home: bust bake) or full body (Creator: three-quarter).
   final HaloFraming framing;
 
+  /// Compact stage for while the customize sheet is open: the Halo
+  /// alone, large and centred in the space above the sheet — no
+  /// handle, sign chip or swatches competing for that height (they
+  /// are unreachable behind the modal sheet anyway).
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
+    final hero = KeyedSubtree(
+      key: const Key('halo_stage_hero'),
+      child: appearance == null
+          ? _BreathingHalo(seed: seed, glyph: signGlyph, cosmetics: cosmetics)
+          // Rigged character first (Dec 15 ruling); the baked
+          // render is only the fallback if 3D cannot run.
+          : HaloRiggedStage(
+              appearance: appearance!,
+              crownEquipped: cosmetics.contains('head_socket_crown'),
+              fallback: HaloRenderView(
+                appearance: appearance!,
+                framing: framing,
+                crownEquipped: cosmetics.contains('head_socket_crown'),
+                fallback: _BreathingHalo(
+                    seed: seed, glyph: signGlyph, cosmetics: cosmetics),
+              ),
+            ),
+    );
     return AnimatedContainer(
       duration: const Duration(milliseconds: 800),
       curve: Curves.easeInOut,
@@ -96,74 +141,65 @@ class HaloStage extends StatelessWidget {
           stops: const [0.0, 0.55, 1.0],
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(20, 28, 20, 22),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (appearance == null)
-            _BreathingHalo(seed: seed, glyph: signGlyph, cosmetics: cosmetics)
-          else
-            // Rigged character first (Dec 15 ruling); the baked
-            // render is only the fallback if 3D cannot run.
-            HaloRiggedStage(
-              appearance: appearance!,
-              crownEquipped: cosmetics.contains('head_socket_crown'),
-              fallback: HaloRenderView(
-                appearance: appearance!,
-                framing: framing,
-                crownEquipped: cosmetics.contains('head_socket_crown'),
-                fallback: _BreathingHalo(
-                    seed: seed, glyph: signGlyph, cosmetics: cosmetics),
-              ),
+      padding: compact
+          ? const EdgeInsets.all(8)
+          : const EdgeInsets.fromLTRB(20, 28, 20, 22),
+      child: compact
+          ? Center(child: hero)
+          : Column(
+              children: [
+                // The hero takes whatever height the labels leave,
+                // centred — so reserving banner clearance at the
+                // top shrinks the stage instead of overflowing it.
+                Expanded(child: Center(child: hero)),
+                const SizedBox(height: 14),
+                Text(
+                  handle,
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.4,
+                      ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 6),
+                Chip(
+                  avatar: Text(signGlyph),
+                  label: Text(signName),
+                  backgroundColor: seed.withOpacity(0.25),
+                  side: BorderSide(color: seed.withOpacity(0.6)),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  'YOUR COLOR',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        letterSpacing: 2.2,
+                        color: Colors.white70,
+                      ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final s in kHaloSwatches)
+                      _SwatchDot(
+                        color: s.$2,
+                        name: s.$1,
+                        selected: s.$2.value == seed.value,
+                        onTap: () => onColorPicked(s.$2),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Pick your color — the whole room follows. It lives on this '
+                  'phone; your apps will wear it.',
+                  style: TextStyle(fontSize: 12, color: Colors.white60),
+                  textAlign: TextAlign.center,
+                ),
+              ],
             ),
-          const SizedBox(height: 14),
-          Text(
-            handle,
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.4,
-                ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 6),
-          Chip(
-            avatar: Text(signGlyph),
-            label: Text(signName),
-            backgroundColor: seed.withOpacity(0.25),
-            side: BorderSide(color: seed.withOpacity(0.6)),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            'YOUR COLOR',
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  letterSpacing: 2.2,
-                  color: Colors.white70,
-                ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              for (final s in kHaloSwatches)
-                _SwatchDot(
-                  color: s.$2,
-                  name: s.$1,
-                  selected: s.$2.value == seed.value,
-                  onTap: () => onColorPicked(s.$2),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Pick your color — the whole room follows. It lives on this '
-            'phone; your apps will wear it.',
-            style: TextStyle(fontSize: 12, color: Colors.white60),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
     );
   }
 }
