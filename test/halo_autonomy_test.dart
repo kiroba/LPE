@@ -88,4 +88,57 @@ void main() {
       expect(a.first.lookYaw, isNot(b.first.lookYaw));
     });
   });
+
+  group('real stride (glide sent back Dec 20 + Dec 22)', () {
+    test('legs step opposite each other, visibly separated', () {
+      // Quarter cycle: left leg fully back, right fully forward.
+      final pose = stridePose(phase: pi / 2, amount: 1);
+      expect(pose.thighL, greaterThan(0.4));
+      expect(pose.thighR, lessThan(-0.4));
+      expect(pose.legSeparation, greaterThan(0.8),
+          reason: 'separation must read on a phone, not shuffle');
+      // Half a cycle later the legs have swapped.
+      final swapped = stridePose(phase: pi / 2 + pi, amount: 1);
+      expect(swapped.thighL, closeTo(pose.thighR, 1e-9));
+      expect(swapped.thighR, closeTo(pose.thighL, 1e-9));
+    });
+
+    test('knee bends through swing, straightens in stance, never back', () {
+      for (var i = 0; i < 64; i++) {
+        final pose = stridePose(phase: i / 64 * 2 * pi, amount: 1);
+        expect(pose.shinL, greaterThanOrEqualTo(0));
+        expect(pose.shinR, greaterThanOrEqualTo(0));
+      }
+      // Left swing-through (phase pi): knee well bent.
+      expect(stridePose(phase: pi, amount: 1).shinL, greaterThan(0.5));
+      // Left mid-stance (phase 0): knee straight, foot planted.
+      expect(stridePose(phase: 0, amount: 1).shinL, closeTo(0, 1e-9));
+    });
+
+    test('phase is driven by distance travelled, not time', () {
+      expect(stridePhaseAdvance(0), 0,
+          reason: 'no travel, no stepping in place');
+      expect(stridePhaseAdvance(kStrideCycleLength), closeTo(2 * pi, 1e-9));
+      // A typical wander leg is at least half a stride cycle:
+      // the Halo visibly steps on every trip across the stage.
+      expect(stridePhaseAdvance(kWanderMinLeg), greaterThan(pi / 2));
+    });
+
+    test('amount 0 is the proved idle rest pose exactly', () {
+      for (final phase in [0.0, 1.3, pi, 4.2]) {
+        final pose = stridePose(phase: phase, amount: 0);
+        expect(pose.thighL, 0);
+        expect(pose.shinL, 0);
+        expect(pose.footL, 0);
+        expect(pose.thighR, 0);
+        expect(pose.shinR, 0);
+        expect(pose.footR, 0);
+      }
+    });
+
+    test('stride joints are the masters skin joints', () {
+      expect(kStrideJoints,
+          ['thigh.L', 'shin.L', 'foot.L', 'thigh.R', 'shin.R', 'foot.R']);
+    });
+  });
 }

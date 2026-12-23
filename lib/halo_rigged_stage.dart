@@ -14,8 +14,10 @@
 //  - crown cosmetic: a gold ring parented to the head bone.
 // Idle is procedural (no clips in the masters yet) but sized to
 // read on a phone: breathing chest, head look-around, arm swing,
-// pelvis bob. If Flutter GPU cannot run, [fallback] takes the
-// panel — the Halo never blanks.
+// pelvis bob — and a real stride while travelling: legs stepping
+// in phase with distance travelled, settling to idle at rest
+// (glide sent back Dec 20 + Dec 22, 2026). If Flutter GPU cannot
+// run, [fallback] takes the panel — the Halo never blanks.
 //
 // Known limit: the glb ships as gzip+base64 text (assets/halo3d/)
 // because the current push path is UTF-8 only. A real asset
@@ -151,6 +153,13 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
   final Map<String, (Node, vm.Quaternion)> _idleBones = {};
   Node? _pelvis;
   vm.Vector3? _pelvisRest;
+  vm.Quaternion? _pelvisRestRotation;
+
+  /// Real-stride state: phase advances by distance travelled
+  /// (see stridePhaseAdvance), amount eases 0 at rest to 1 while
+  /// travelling so the gait settles into the proved idle.
+  double _stridePhase = 0;
+  double _strideAmount = 0;
   Node? _crown;
   Node? _haloRing;
   HaloAutonomy? _autonomy;
@@ -173,12 +182,19 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
         ..directionalLight = DirectionalLight(intensity: 3.0)
         ..add(model);
       _model = model;
-      for (final bone in ['chest', 'head', 'upperarm.L', 'upperarm.R']) {
+      for (final bone in [
+        'chest',
+        'head',
+        'upperarm.L',
+        'upperarm.R',
+        ...kStrideJoints,
+      ]) {
         final node = _findJoint(model, bone);
         if (node != null) _idleBones[bone] = (node, node.rotation.clone());
       }
       _pelvis = _findJoint(model, 'pelvis');
       _pelvisRest = _pelvis?.position.clone();
+      _pelvisRestRotation = _pelvis?.rotation.clone();
       _crown = _buildCrown(model);
       _haloRing = _buildHaloRing(model);
       _autonomy =
@@ -380,7 +396,8 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
     }
 
     final breath = math.sin(t * 1.9);
-    sway('chest', vm.Vector3(1, 0, 0), breath * 0.07);
+    // Slight forward lean while striding, breathing always.
+    sway('chest', vm.Vector3(1, 0, 0), breath * 0.07 + _strideAmount * 0.07);
     // Ruled autonomy v0: travel to the current choice's wander
     // target at a walking pace, turned to face the leg; ease the
     // head look target. Bounds live in halo_autonomy. (v0 eased
@@ -405,6 +422,22 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
       _wanderZ += dz / dist * step;
     }
     final walking = step > 0 && dist > 0.02;
+    // Real stride: phase is driven by distance actually travelled
+    // this frame, so stepping is synced to travel speed/direction
+    // and stops when travel stops. Amount eases in/out so the
+    // legs settle to the proved idle instead of snapping.
+    _stridePhase += stridePhaseAdvance(step);
+    final strideTarget = walking ? 1.0 : 0.0;
+    _strideAmount +=
+        (strideTarget - _strideAmount) * math.min(1.0, dt * 5);
+    if (!walking && _strideAmount < 0.01) _strideAmount = 0;
+    final stride = stridePose(phase: _stridePhase, amount: _strideAmount);
+    sway('thigh.L', vm.Vector3(1, 0, 0), stride.thighL);
+    sway('shin.L', vm.Vector3(1, 0, 0), stride.shinL);
+    sway('foot.L', vm.Vector3(1, 0, 0), stride.footL);
+    sway('thigh.R', vm.Vector3(1, 0, 0), stride.thighR);
+    sway('shin.R', vm.Vector3(1, 0, 0), stride.shinR);
+    sway('foot.R', vm.Vector3(1, 0, 0), stride.footR);
     sway('head', vm.Vector3(0, 1, 0), _lookYaw);
     final model = _model;
     if (model != null) {
@@ -412,12 +445,19 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
           vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), _bodyTurn);
       model.position = vm.Vector3(_wanderX, 0, _wanderZ);
     }
-    // Arms swing wider while a leg is under way, settle at rest.
-    final swing = walking ? 0.38 : 0.16;
-    final swingRate = walking ? 5.2 : 1.9;
-    sway('upperarm.L', vm.Vector3(1, 0, 0), math.sin(t * swingRate) * swing);
-    sway('upperarm.R', vm.Vector3(1, 0, 0),
-        math.sin(t * swingRate + 0.5) * swing);
+    // Arms counter-swing against the same-side leg, in stride
+    // phase; at rest they settle to the proved idle swing.
+    final idleArmL = math.sin(t * 1.9) * 0.16;
+    final idleArmR = math.sin(t * 1.9 + 0.5) * 0.16;
+    final strideArm = math.sin(_stridePhase) * 0.40;
+    sway(
+        'upperarm.L',
+        vm.Vector3(1, 0, 0),
+        idleArmL * (1 - _strideAmount) - strideArm * _strideAmount);
+    sway(
+        'upperarm.R',
+        vm.Vector3(1, 0, 0),
+        idleArmR * (1 - _strideAmount) + strideArm * _strideAmount);
     final ring = _haloRing;
     if (ring != null) {
       ring.position =
@@ -428,10 +468,20 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
     final pelvis = _pelvis;
     final rest = _pelvisRest;
     if (pelvis != null && rest != null) {
-      final bob = walking
-          ? math.sin(t * 10.4).abs() * 0.03
-          : breath * 0.018;
+      // Two bobs per stride cycle, phase-locked to the legs;
+      // breathing bob at rest.
+      final strideBob =
+          0.028 * (0.5 - 0.5 * math.cos(2 * _stridePhase));
+      final bob = breath * 0.018 * (1 - _strideAmount) +
+          strideBob * _strideAmount;
       pelvis.position = rest + vm.Vector3(0, bob, 0);
+      final restRotation = _pelvisRestRotation;
+      if (restRotation != null) {
+        // Gentle side-to-side roll with each step.
+        pelvis.rotation = restRotation *
+            vm.Quaternion.axisAngle(
+                vm.Vector3(0, 0, 1), math.sin(_stridePhase) * 0.05 * _strideAmount);
+      }
     }
   }
 

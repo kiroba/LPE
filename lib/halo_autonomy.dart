@@ -193,3 +193,93 @@ class HaloAutonomy {
     return current;
   }
 }
+
+/// Real stride (Kiro verdict, Dec 20 + Dec 22, 2026: feet-planted
+/// glide does not pass, arm swing / pelvis bob alone do not pass).
+/// The legs step in sync with travel: stride phase advances by
+/// distance actually travelled, never by wall-clock time, so the
+/// stepping slows as the Halo arrives and stops at rest, settling
+/// back to the proved idle. Pure Dart so the gait contract is
+/// unit-testable without the rig.
+///
+/// Joint names are the masters' skin joints (verified in both
+/// lowpoly GLBs, Dec 22): thigh/shin/foot on each side. The stage
+/// resolves them with the same name-and-no-mesh joint lookup as
+/// head/pelvis — parts share these names, joints carry no mesh.
+const List<String> kStrideJoints = [
+  'thigh.L',
+  'shin.L',
+  'foot.L',
+  'thigh.R',
+  'shin.R',
+  'foot.R',
+];
+
+/// Metres of travel per full stride cycle (two steps). At the
+/// stage walk speed of 0.4 m/s a cycle takes ~2.1 s — a step about
+/// every second, big enough to read on a phone.
+const double kStrideCycleLength = 0.85;
+
+/// Thigh swing amplitude, radians. Sized to read at phone size:
+/// legs separate by roughly 2 * legLength * sin(amplitude).
+const double kStrideThighAmplitude = 0.45;
+
+/// Peak knee bend during swing-through, radians.
+const double kStrideKneeAmplitude = 0.70;
+
+/// Phase advance for [distance] metres travelled. Zero travel,
+/// zero advance — no stepping in place, ever.
+double stridePhaseAdvance(double distance) =>
+    distance / kStrideCycleLength * 2 * pi;
+
+/// One stride pose: joint rotations about the local X axis
+/// (sagittal swing), radians, to compose onto each joint's rest
+/// rotation. Sign convention, from the masters' rest pose: thigh
+/// positive swings the leg backward, shin positive bends the knee
+/// (foot backward), so a forward step is thigh swinging from
+/// positive to negative with the knee bent through swing-through.
+class HaloStridePose {
+  const HaloStridePose({
+    required this.thighL,
+    required this.shinL,
+    required this.footL,
+    required this.thighR,
+    required this.shinR,
+    required this.footR,
+  });
+
+  final double thighL, shinL, footL, thighR, shinR, footR;
+
+  /// Largest leg separation in the pose, radians between thighs.
+  double get legSeparation => (thighL - thighR).abs();
+}
+
+/// The stride pose at [phase] (radians of stride cycle), blended
+/// by [amount] 0..1: 0 is the proved idle rest pose exactly, 1 is
+/// full stride. The stage eases amount up while travelling and
+/// back to 0 at rest, so the gait fades in and settles out
+/// instead of snapping.
+HaloStridePose stridePose({required double phase, required double amount}) {
+  final a = amount < 0 ? 0.0 : (amount > 1 ? 1.0 : amount);
+  double thigh(double p) => kStrideThighAmplitude * sin(p) * a;
+  // Knee bends through swing-through (leg travelling forward,
+  // thigh angle falling through zero at phase pi for the left leg)
+  // and straightens for stance. Always >= 0: knees never
+  // hyperextend backward.
+  double shin(double p) {
+    final swing = (1 - cos(p)) / 2;
+    return kStrideKneeAmplitude * pow(swing, 1.3).toDouble() * a;
+  }
+
+  // Foot counter-rotates part of thigh+shin so the shoe stays
+  // nearer flat instead of pointing with the shin.
+  double foot(double p) => -(thigh(p) + shin(p)) * 0.55;
+  return HaloStridePose(
+    thighL: thigh(phase),
+    shinL: shin(phase),
+    footL: foot(phase),
+    thighR: thigh(phase + pi),
+    shinR: shin(phase + pi),
+    footR: foot(phase + pi),
+  );
+}
