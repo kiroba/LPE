@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'halo_appearance.dart';
 import 'halo_render.dart';
+import 'halo_autonomy.dart';
 import 'halo_rigged_stage.dart';
 
 /// The app-local theme seed store key and its default (a deep violet-blue —
@@ -75,6 +76,7 @@ class HaloStage extends StatelessWidget {
     required this.onColorPicked,
     this.cosmetics = const [],
     this.appearance,
+    this.persona,
     this.framing = HaloFraming.portrait,
     this.compact = false,
   });
@@ -96,6 +98,9 @@ class HaloStage extends StatelessWidget {
   /// whole stage when no appearance is given.
   final HaloAppearance? appearance;
 
+  /// Persona read-only v0: greeting line + autonomy seed.
+  final HaloPersona? persona;
+
   /// Portrait (Home: bust bake) or full body (Creator: three-quarter).
   final HaloFraming framing;
 
@@ -115,6 +120,7 @@ class HaloStage extends StatelessWidget {
           // render is only the fallback if 3D cannot run.
           : HaloRiggedStage(
               appearance: appearance!,
+              persona: persona,
               crownEquipped: cosmetics.contains('head_socket_crown'),
               fallback: HaloRenderView(
                 appearance: appearance!,
@@ -144,14 +150,16 @@ class HaloStage extends StatelessWidget {
       padding: compact
           ? const EdgeInsets.all(8)
           : const EdgeInsets.fromLTRB(20, 28, 20, 22),
-      child: compact
-          ? Center(child: hero)
-          : Column(
+      // One tree shape in both modes, hero first: toggling compact
+      // must never remount the rigged stage, or it reloads its model
+      // and flashes the baked fallback (Dec 24 MakeHuman flash).
+      child: Column(
               children: [
                 // The hero takes whatever height the labels leave,
                 // centred — so reserving banner clearance at the
                 // top shrinks the stage instead of overflowing it.
                 Expanded(child: Center(child: hero)),
+                if (!compact) ...[
                 const SizedBox(height: 14),
                 Text(
                   handle,
@@ -161,6 +169,17 @@ class HaloStage extends StatelessWidget {
                       ),
                   textAlign: TextAlign.center,
                 ),
+                if (persona != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    persona!.greeting,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodyMedium
+                        ?.copyWith(color: Colors.white70),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
                 const SizedBox(height: 6),
                 Chip(
                   avatar: Text(signGlyph),
@@ -198,6 +217,7 @@ class HaloStage extends StatelessWidget {
                   style: TextStyle(fontSize: 12, color: Colors.white60),
                   textAlign: TextAlign.center,
                 ),
+                ],
               ],
             ),
     );
