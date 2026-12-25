@@ -131,6 +131,16 @@ class _LpeHomeState extends State<LpeHome> {
   int _ambientTick = 0;
   bool _sheetOpen = false;
 
+  /// True while the Customize sheet is up (Kiro ruling, Dec 22,
+  /// 2026 — option A): the stage shrinks into the rectangle above
+  /// the capped sheet, compact and centred, so the Halo stays
+  /// visible and live while customizing instead of hiding behind
+  /// the sheet. [_sheetGeneration] guards the close callback: a
+  /// sheet that opens as another closes (Profile -> Edit Look)
+  /// must not be marked closed by the older sheet's completion.
+  bool _customizeOpen = false;
+  int _sheetGeneration = 0;
+
   /// The standard node wiring (Omni-Core-UI v0.1.4). L1 landed it; L2
   /// routes the node check through it (see [_testNode]). The profile
   /// endpoints stay LpeApi's (a dedicated person-signed contract, not the
@@ -596,13 +606,35 @@ class _LpeHomeState extends State<LpeHome> {
 
   @override
   Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    // Option A layout: while customizing, the stage lives in the
+    // rectangle below the node banner and above the capped sheet
+    // (see customizeHaloRect) — the sheet and the banner can never
+    // cover the Halo. Otherwise the stage is full-screen, still
+    // starting below the banner so the ring is never clipped by it.
+    final haloRect = _customizeOpen
+        ? customizeHaloRect(media.size, media.padding.top)
+        : Rect.fromLTRB(
+            0,
+            media.padding.top + kNodeBannerClearance,
+            media.size.width,
+            // Reserve the bottom overlay (status + openers) so the
+            // stage labels never slide underneath it.
+            media.size.height - media.padding.bottom - 92,
+          );
     return AnimatedTheme(
       data: haloTheme(_favorite),
       duration: const Duration(milliseconds: 600),
       child: Scaffold(
         body: Stack(
           children: [
-            Positioned.fill(
+            AnimatedPositioned(
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOut,
+              left: haloRect.left,
+              top: haloRect.top,
+              width: haloRect.width,
+              height: haloRect.height,
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: _tapHalo,
@@ -620,6 +652,7 @@ class _LpeHomeState extends State<LpeHome> {
                     typedHandle: _handleCtrl.text,
                   ),
                   framing: HaloFraming.fullBody,
+                  compact: _customizeOpen,
                 ),
               ),
             ),
@@ -650,52 +683,55 @@ class _LpeHomeState extends State<LpeHome> {
               ),
             ),
             // Bottom overlay: status line + the modal openers.
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _status,
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: Colors.white70),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          FilledButton.tonalIcon(
-                            onPressed: _showCustomizeSheet,
-                            icon: const Icon(Icons.auto_fix_high),
-                            label: const Text('Customize'),
-                          ),
-                          const SizedBox(width: 10),
-                          FilledButton.tonalIcon(
-                            onPressed: _showProfileSheet,
-                            icon: const Icon(Icons.person),
-                            label: const Text('Profile'),
-                          ),
-                          const SizedBox(width: 10),
-                          IconButton.filledTonal(
-                            onPressed: _busy ? null : _importTransferCode,
-                            icon: const Icon(Icons.swap_horiz),
-                            tooltip: 'Import identity transfer code',
-                          ),
-                        ],
-                      ),
-                    ],
+            // Hidden while customizing — the sheet owns the bottom
+            // of the screen then, nothing stacks under it.
+            if (!_customizeOpen)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _status,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: Colors.white70),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            FilledButton.tonalIcon(
+                              onPressed: _showCustomizeSheet,
+                              icon: const Icon(Icons.auto_fix_high),
+                              label: const Text('Customize'),
+                            ),
+                            const SizedBox(width: 10),
+                            FilledButton.tonalIcon(
+                              onPressed: _showProfileSheet,
+                              icon: const Icon(Icons.person),
+                              label: const Text('Profile'),
+                            ),
+                            const SizedBox(width: 10),
+                            IconButton.filledTonal(
+                              onPressed: _busy ? null : _importTransferCode,
+                              icon: const Icon(Icons.swap_horiz),
+                              tooltip: 'Import identity transfer code',
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -804,20 +840,36 @@ class _LpeHomeState extends State<LpeHome> {
 
   /// Opens a modal bottom sheet at a fixed fraction of the screen, so
   /// the Halo stays visible above it and keeps updating live while the
-  /// person works in the sheet.
-  void _openSheet(Widget Function(StateSetter setSheet) builder) {
-    _sheetOpen = true;
+  /// person works in the sheet. The Customize sheet is capped at
+  /// [kCustomizeSheetHeightFraction] and flips the stage into its
+  /// compact above-the-sheet layout for as long as it is up.
+  void _openSheet(
+    Widget Function(StateSetter setSheet) builder, {
+    double heightFraction = 0.78,
+    bool customize = false,
+  }) {
+    final generation = ++_sheetGeneration;
+    setState(() {
+      _sheetOpen = true;
+      _customizeOpen = customize;
+    });
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => SizedBox(
-          height: MediaQuery.of(ctx).size.height * 0.78,
+          height: MediaQuery.of(ctx).size.height * heightFraction,
           child: builder(setSheet),
         ),
       ),
-    ).whenComplete(() => _sheetOpen = false);
+    ).whenComplete(() {
+      if (!mounted || generation != _sheetGeneration) return;
+      setState(() {
+        _sheetOpen = false;
+        _customizeOpen = false;
+      });
+    });
   }
 
   // -- Customize sheet (the old Creator tab, behind a modal) ----------
@@ -953,7 +1005,9 @@ class _LpeHomeState extends State<LpeHome> {
               child: const Text('Save my Halo to the node'),
             ),
           ],
-        ));
+        ),
+        heightFraction: kCustomizeSheetHeightFraction,
+        customize: true);
   }
 
   /// The Customize sheet's appearance panel (refinement 3):
