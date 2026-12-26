@@ -377,8 +377,16 @@ class _HaloRiggedStageState extends State<HaloRiggedStage>
       });
       _load();
     } else {
-      _autonomy =
-          widget.persona == null ? null : HaloAutonomy(widget.persona!);
+      // Only reseed autonomy when the persona actually changed —
+      // a rebuild (e.g. the customize sheet toggling the stage
+      // layout) must not reset wander/speech mid-life.
+      final old = oldWidget.persona;
+      final now = widget.persona;
+      if (old?.handle != now?.handle ||
+          old?.signName != now?.signName ||
+          old?.ambientActivity != now?.ambientActivity) {
+        _autonomy = now == null ? null : HaloAutonomy(now);
+      }
       _applyRecipe();
     }
   }
